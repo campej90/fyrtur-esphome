@@ -1,0 +1,108 @@
+esphome:
+  name: fyrtur-blinds
+  friendly_name: Fyrtur Blind
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/your-user/fyrtur-esphome  # ← update to your fork/clone URL
+      ref: main
+    components: [fyrtur]
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "Fyrtur Fallback AP"
+    password: !secret ap_password
+
+captive_portal:
+
+# ── Motor UART ────────────────────────────────────────────────────────────────
+uart:
+  id: motor_uart
+  tx_pin: GPIO23
+  rx_pin: GPIO5
+  baud_rate: 2400
+  rx_buffer_size: 64
+
+# ── Blind cover entity ────────────────────────────────────────────────────────
+cover:
+  - platform: fyrtur
+    id: the_blind
+    name: "Blind"
+    uart_id: motor_uart
+    calibration_needed:
+      name: "Blind calibration needed"
+
+# ── Physical buttons ──────────────────────────────────────────────────────────
+binary_sensor:
+  - platform: gpio
+    pin:
+      number: GPIO21
+      mode: INPUT_PULLUP
+      inverted: true
+    name: "Up Button"
+    on_multi_click:
+      - timing:
+          - ON for at most 500ms
+          - OFF for at least 50ms
+        then:
+          - cover.open: the_blind
+      - timing:
+          - ON for at least 1s
+        then:
+          - cover.stop: the_blind
+
+  - platform: gpio
+    pin:
+      number: GPIO22
+      mode: INPUT_PULLUP
+      inverted: true
+    name: "Down Button"
+    on_multi_click:
+      - timing:
+          - ON for at most 500ms
+          - OFF for at least 50ms
+        then:
+          - cover.close: the_blind
+      - timing:
+          - ON for at least 1s
+        then:
+          - cover.stop: the_blind
+
+# ── Motor control buttons ─────────────────────────────────────────────────────
+button:
+  - platform: template
+    name: "Set as max length"
+    on_press:
+      - lambda: 'id(the_blind).set_max_length();'
+
+  - platform: template
+    name: "Calibrate now"
+    on_press:
+      - lambda: 'id(the_blind).calibrate();'
+
+  - platform: template
+    name: "Reset max length"
+    on_press:
+      - lambda: 'id(the_blind).reset_max_length();'
+
+# ── Status LED ────────────────────────────────────────────────────────────────
+status_led:
+  pin: GPIO18

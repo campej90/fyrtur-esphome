@@ -1,0 +1,123 @@
+AION v=3 dt=20260506 type=spec lang=en cov=0.95
+n=ESPHome-Fyrtur-Component-Design
+
+E[comp] t=system n=FyrturCover
+E[ha] t=system n=Home-Assistant
+E[motor] t=system n=Fyrtur-STM32
+
+S[s-arch] t=introduction n=class-hierarchy
+F[f-inherit] t=def
+<<<
+CMP
+FyrturCover : cover::Cover | Component | uart::UARTDevice
+>>>
+
+S[s-sm] t=methodology n=state-machine
+
+TMPL[t-states] fields=[state,meaning,polls-motor-every-500ms]
+t-states[IDLE]          waiting-for-command              no
+t-states[PING_WAIT]     awaiting-pong-up-to-3-retries    no
+t-states[MOVING]        motor-in-motion                  yes
+t-states[CAL_WAIT_UP]   awaiting-stall-at-hard-stop      yes
+t-states[CAL_WAIT_DOWN] awaiting-17deg-descent-complete  yes
+
+TMPL[t-pending] fields=[action,triggered-by,motor-command,next-state]
+t-pending[OPEN]             cover.open          GO_TO_POSITION(0)       MOVING
+t-pending[CLOSE]            cover.close         CMD_DOWN                MOVING
+t-pending[POSITION]         cover.set-position  GO_TO_POSITION(pct*16)  MOVING
+t-pending[STOP]             cover.stop          CMD_STOP                MOVING-3s
+t-pending[LIMIT_STATUS]     setup               req-0xDB                IDLE
+t-pending[CALIBRATE]        calibrate()         CMD_UP                  CAL_WAIT_UP
+t-pending[RESET_MAX_LENGTH] reset_max_length()  CMD_RESET               CAL_WAIT_UP
+
+F[f-cmd-flow] t=desc n=normal-command-flow
+<<<
+CMP
+command → ping-motor → pong → execute-pending → MOVING
+MOVING: poll-500ms → motor-stopped → IDLE → save-NVS → publish
+timeout-90s: force-IDLE warn-log
+>>>
+
+F[f-cal-flow] t=desc n=calibration-flow
+<<<
+CMP
+calibrate()|reset_max_length() → ping → CMD_UP|CMD_RESET → CAL_WAIT_UP
+CAL_WAIT_UP: poll-500ms → motor-inactive → CMD_DOWN_17 → CAL_WAIT_DOWN-10s
+CAL_WAIT_DOWN: poll-500ms → motor-inactive
+→ SET_LOCATION(0) position=1.0 calibrated=true
+→ save-NVS publish IDLE
+>>>
+
+S[s-persist] t=methodology n=NVS-persistence
+
+F[f-struct] t=def n=SavedState
+<<<
+CMP
+position_pct:float motor-convention(0=open|100=closed)
+calibrated:bool
+>>>
+
+F[f-save-when] t=desc n=save-triggers
+<<<
+CMP
+MOVING→IDLE: save(motor_pct, !needs_calibration)
+calibration-complete: save(0.0, true)
+set_max_length: save(100.0, !needs_calibration)
+>>>
+
+F[f-restore] t=desc n=boot-restore-sequence
+<<<
+CMP
+setup: load-NVS → if-calibrated: position=1-(pct/100) position_known=true
+→ ping → LIMIT_STATUS → 0xDB: read-max_curtain_length
+→ SET_LOCATION(saved_pct*max_length/100) → req-0xDA → update-live-position
+result: HA-sees-correct-position-before-first-motor-reply
+>>>
+
+S[s-design] t=analysis n=key-design-decisions
+
+F[f-open-dec] t=find ep=estab n=OPEN-command-choice
+<<<
+CMP
+OPEN uses GO_TO_POSITION(0) not CMD_UP
+CMD_UP: always-stalls-at-hard-stop → noisy unintended-recalibration
+GO_TO_POSITION(0): smooth-stop-at-calibrated-open-reference
+>>>
+
+F[f-17deg] t=find ep=estab n=17deg-retreat-rationale
+<<<
+CMP
+calibration: CMD_UP-stall → CMD_DOWN_17 → SET_LOCATION(0)
+17deg-retreat: protects-mechanism from-continuous-stall-stress
+open-reference: slightly-below-hard-stop repeatable reliable
+>>>
+
+F[f-ping] t=find ep=estab n=ping-before-every-command
+<<<
+CMP
+motor-enters-sleep between-commands
+ping(0xA0/0x01) ensures-awake before-time-critical-frame
+retry:3x500ms → IDLE-on-failure warn-log
+>>>
+
+F[f-setmax-immediate] t=find ep=estab n=set_max_length-publish-immediately
+<<<
+CMP
+set_max_length: position=0.0 published-immediately not-after-acknowledgment-dance
+rationale: position-known-by-definition dance-takes-~2s
+>>>
+
+F[f-idle-detect] t=find ep=estab n=IDLE-motor-active-detection
+<<<
+CMP
+motor-can-move-autonomously(boot-calibration|set_max_length-dance)
+IDLE+motor_active-in-0xDA → re-enter-MOVING poll-until-settled
+prevents-stale-position after-unsolicited-movement
+>>>
+
+F[f-calib-block] t=find ep=estab n=calibration-guard
+<<<
+CMP
+needs_calibration=true: cover.control-rejected warn-logged
+calibration-buttons: always-accepted regardless-of-state
+>>>

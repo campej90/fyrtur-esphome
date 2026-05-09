@@ -1,0 +1,120 @@
+AION v=3 dt=20260506 type=manual lang=en cov=0.95
+n=IKEA-Fyrtur-Motor-UART-Protocol
+
+E[motor] t=system n=Fyrtur-STM32-motor-controller
+E[esp] t=system n=ESPHome-controller
+
+S[s-phy] t=introduction n=physical-layer
+F[f-phy] t=def n=UART-parameters
+<<<
+CMP
+baud:2400 bits:8N1 half-duplex voltage:3.3V-or-5V-tolerant
+>>>
+
+S[s-tx] t=methodology n=TX-frame-format
+F[f-tx] t=def n=TX-frame
+<<<
+CMP
+bytes:[0x00,0xFF,0x9A,cmd1,cmd2,chk] len:6
+chk:cmd1-XOR-cmd2
+>>>
+
+TMPL[t-cmds] fields=[name,cmd1,cmd2,effect]
+t-cmds[ping]           0xA0 0x01  wake-motor-expect-0xBA-reply
+t-cmds[go-to-pos]      0x10-0x1F  byte  12bit-position(motor_pct*16-max1600)
+t-cmds[cmd-up]         0x0A  0xDD  drive-to-top-hard-stop-stall-sets-location=0
+t-cmds[cmd-down]       0x0A  0xEE  drive-to-max-curtain-length
+t-cmds[cmd-down-17]    0x0A  0x0E  move-down-17deg-respects-limits
+t-cmds[stop]           0x0A  0xCC  stop-immediately
+t-cmds[set-location]   0x50-0x5F  byte  report-current-position-no-movement
+t-cmds[req-status]     0xCC  0xDE  request-0xDA-extended-status
+t-cmds[req-limits]     0xCC  0xDF  request-0xDB-limit-status
+t-cmds[set-max]        0xFA  0xEE  store-current-position-as-closed-limit
+t-cmds[reset-max]      0xFA  0x00  restore-factory-closed-limit-then-stall-at-top
+t-cmds[override-d90]   0xFA  0xD2  move-down-90deg-bypass-limits
+
+F[f-setloc] t=def n=SET_LOCATION-encoding
+<<<
+CMP
+v=(ticks>>1) clamped-to-0x0FFF
+cmd1:0x50|(v>>8) cmd2:(v&0xFF)
+motor-shifts-left-1-on-receipt → original-ticks-restored
+>>>
+
+F[f-gopos] t=def n=GO_TO_POSITION-encoding
+<<<
+CMP
+pos12=motor_pct*16 range:0-1600
+cmd1:0x10|(pos12>>8) cmd2:(pos12&0xFF)
+motor_pct:0=open/top 100=closed/bottom
+>>>
+
+S[s-rx] t=methodology n=RX-frame-format
+F[f-rx] t=def n=RX-frame-parse
+<<<
+CMP
+header:[0x00,0xFF] → type:byte[2] → payload:bytes[3..n-2] → chk:byte[-1]
+chk-verify:XOR-of-payload → mismatch:discard
+>>>
+
+TMPL[t-rx] fields=[type,size-bytes,contents]
+t-rx[0xBA]  8   ping-response
+t-rx[0xD8]  8   basic-status-consumed-not-processed
+t-rx[0xDA]  11  extended-status
+t-rx[0xDB]  9   limit-status
+
+F[f-da] t=def n=0xDA-extended-status-layout
+<<<
+CMP
+data[0]:motor_status
+data[3]:position_integer(0-100)
+data[4]:position_fractional(/256)
+motor_pct = data[3] + data[4]/256
+>>>
+
+TMPL[t-status] fields=[value,meaning,considered-active]
+t-status[0]  stopped              no
+t-status[1]  moving               yes
+t-status[2]  stopping             yes
+t-status[3]  calibrating-endpoint yes
+t-status[5]  stalled              yes
+t-status[6]  error                no
+
+F[f-db] t=def n=0xDB-limit-status-layout
+<<<
+CMP
+data[1..2]:max_curtain_length big-endian ticks
+0=not-yet-set-by-user (factory-only full_curtain_length applies)
+>>>
+
+F[f-conv] t=def n=position-convention
+<<<
+CMP
+motor:0pct=open/top 100pct=closed/bottom
+esphome:1.0=open 0.0=closed
+formula:esphome_pos = 1.0 - (motor_pct/100)
+>>>
+
+S[s-behaviors] t=background n=firmware-side-effects
+
+F[f-reset-side] t=warn n=CMD_RESET_CURTAIN_LENGTH-triggers-movement
+<<<
+CMP
+0xFA/0x00: max_curtain_length=full_curtain_length → MotorUp-dance → stall-at-top → location=0 calibrating=0
+not-a-pure-write: always-causes-upward-movement
+>>>
+
+F[f-setmax-side] t=note n=CMD_SET_MAX_CURTAIN_LENGTH-acknowledgment-dance
+<<<
+CMP
+0xFA/0xEE: max_curtain_length=location → dance-90deg
+position>=50pct: UP-then-DOWN | position<50pct: DOWN-then-UP
+>>>
+
+F[f-calib-report] t=note n=position-reporting-during-calibration
+<<<
+CMP
+calibrating=1(flag): motor-reports-50pct-hardcoded
+CalibratingEndPoint(status): motor-reports-0pct
+after-complete: reports-actual-calculated-position
+>>>

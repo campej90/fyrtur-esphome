@@ -1,0 +1,101 @@
+AION v=3 dt=20260509 type=doc lang=en cov=0.9
+n=ESPHome-Fyrtur-Project-Overview
+
+E[proj] t=system n=fyrtur-esphome
+E[orig] t=system n=IKEA-Fyrtur-original-controller
+E[mjh-esp] t=system n=mjuhanne-fyrtur-esp
+E[mjh-motor] t=system n=mjuhanne-fyrtur-motor-board
+E[esphome] t=system n=ESPHome
+E[ha] t=system n=Home-Assistant
+E[fw-stock] t=system n=IKEA-stock-motor-firmware
+E[fw-oss] t=system n=mjuhanne-STM32-motor-firmware
+
+L[l-mjh-esp] >https://github.com/mjuhanne/fyrtur-esp t=ref n=mjuhanne-fyrtur-esp
+L[l-mjh-motor] >https://github.com/mjuhanne/fyrtur-motor-board t=ref n=mjuhanne-motor-board
+
+S[s-purpose] t=introduction n=project-purpose
+
+F[f-def] t=def n=project-definition
+<<<
+CMP
+E[proj]: replacement-controller for-E[orig]
+E[orig]: battery-powered zigbee-based no-wired-power
+E[proj]: ESP8266|ESP32 + E[esphome] wired-power native-E[ha]-integration
+no-zigbee-hub no-battery no-cloud
+>>>
+
+F[f-inspiration] t=note ep=estab n=inspiration-and-scope
+<<<
+CMP
+E[proj] inspired-by E[mjh-esp] >>L[l-mjh-esp]
+E[mjh-esp]: reverse-engineered-motor-protocol general-ESP-firmware
+E[proj]: catered-to E[esphome]|E[ha] users
+cover-entity: native open|close|stop|set-position no-raw-UART-in-YAML
+>>>
+
+S[s-compat] t=background n=motor-firmware-compatibility
+
+TMPL[t-fw] fields=[firmware,min-voltage-V,notes]
+t-fw[fw-stock]  6.7  works-out-of-box no-disassembly-required
+t-fw[fw-oss]    5.0  enables-5V-power requires-opening-motor-to-flash >>L[l-mjh-motor]
+
+F[f-connector] t=def n=motor-harness-connector
+<<<
+CMP
+motor-ships-with: 4-wire-harness JST-GH-1.25mm-4pin SM04B-GHS-TB
+pins: 1=power+ 2=GND 3=TX(ESP→motor) 4=RX(motor→ESP)
+pins-1-2-3: typical-colour=grey cf=0.8 ep=claim
+pin4-RX: typical-colour=mauve cf=0.8 ep=claim
+power+UART share-same-connector no-disassembly-needed
+warn: verify-colours-before-wiring batch-variation-possible
+>>>
+
+F[f-volt-override] t=warn n=stock-min-voltage-override
+<<<
+CMP
+E[fw-stock] default-min-voltage=6.7V motor-unresponsive-below-threshold
+override-frame:[0x00,0xFF,0x9A,0x40,0x48,0x08] lowers-threshold
+send-once via-uart.write before-normal-operation
+>>>
+
+S[s-hw] t=background n=supported-controller-hardware
+
+TMPL[t-ctrl] fields=[board,mcu,tested]
+t-ctrl[Wemos-D1-Mini]  ESP8266  yes
+t-ctrl[ESP32-generic]  ESP32    yes
+
+F[f-license] t=def n=license
+<<<
+CMP
+LGPL-2.1 file:LICENSE
+>>>
+
+F[f-sw-req] t=req n=software-requirements
+<<<
+CMP
+ESPHome >= 2023.6
+Home-Assistant: optional recommended
+>>>
+
+S[s-features] t=results n=key-features
+
+F[f-feat] t=desc n=feature-list
+<<<
+CMP
+cover-entity: open|close|stop|set-position
+position-tracking: 0-100pct sub-percent-resolution
+NVS-persistence: restored-on-reboot no-physical-movement
+calibration: state-machine guided no-raw-bytes-in-YAML
+physical-buttons: short-press|long-press
+OTA: wifi-updates
+>>>
+
+S[s-readme] t=background n=documentation-state
+
+F[f-readme] t=note ep=estab n=readme-sections
+<<<
+CMP
+README.md: intro|features|requirements|wiring|installation|quick-start
+|config-ref|entities|calibration|how-it-works|protocol-ref|troubleshooting|credits
+badges: MIT|ESPHome|ESP8266|ESP32
+>>>
