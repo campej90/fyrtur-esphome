@@ -1,4 +1,4 @@
-AION v=3 dt=20260506 type=manual lang=en cov=0.95
+AION v=3 dt=20260509 type=manual lang=en cov=0.95
 n=IKEA-Fyrtur-Motor-UART-Protocol
 
 E[motor] t=system n=Fyrtur-STM32-motor-controller
@@ -19,19 +19,21 @@ bytes:[0x00,0xFF,0x9A,cmd1,cmd2,chk] len:6
 chk:cmd1-XOR-cmd2
 >>>
 
-TMPL[t-cmds] fields=[name,cmd1,cmd2,effect]
-t-cmds[ping]           0xA0 0x01  wake-motor-expect-0xBA-reply
-t-cmds[go-to-pos]      0x10-0x1F  byte  12bit-position(motor_pct*16-max1600)
-t-cmds[cmd-up]         0x0A  0xDD  drive-to-top-hard-stop-stall-sets-location=0
-t-cmds[cmd-down]       0x0A  0xEE  drive-to-max-curtain-length
-t-cmds[cmd-down-17]    0x0A  0x0E  move-down-17deg-respects-limits
-t-cmds[stop]           0x0A  0xCC  stop-immediately
-t-cmds[set-location]   0x50-0x5F  byte  report-current-position-no-movement
-t-cmds[req-status]     0xCC  0xDE  request-0xDA-extended-status
-t-cmds[req-limits]     0xCC  0xDF  request-0xDB-limit-status
-t-cmds[set-max]        0xFA  0xEE  store-current-position-as-closed-limit
-t-cmds[reset-max]      0xFA  0x00  restore-factory-closed-limit-then-stall-at-top
-t-cmds[override-d90]   0xFA  0xD2  move-down-90deg-bypass-limits
+TMPL[t-cmds] fields=[name,cmd1,cmd2,effect,firmware]
+t-cmds[ping]           0xA0 0x01  wake-motor-expect-0xBA-reply              both
+t-cmds[go-to-pos]      0x10-0x1F  byte  12bit-position(motor_pct*16-max1600)  both
+t-cmds[cmd-up]         0x0A  0xDD  drive-to-top-hard-stop-stall-sets-location=0  both
+t-cmds[cmd-down]       0x0A  0xEE  drive-to-max-curtain-length              both
+t-cmds[cmd-down-17]    0x0A  0x0E  move-down-17deg-respects-limits          both
+t-cmds[stop]           0x0A  0xCC  stop-immediately                         both
+t-cmds[set-location]   0x50-0x5F  byte  report-current-position-no-movement  both
+t-cmds[req-status]     0xCC  0xDE  request-0xDA-extended-status             both
+t-cmds[req-limits]     0xCC  0xDF  request-0xDB-limit-status                both
+t-cmds[set-max]        0xFA  0xEE  store-current-position-as-closed-limit   both
+t-cmds[reset-max]      0xFA  0x00  restore-factory-closed-limit-then-stall-at-top  both
+t-cmds[override-d90]   0xFA  0xD2  move-down-90deg-bypass-limits            both
+t-cmds[set-min-volt]   0x40  byte  set-minimum-voltage(byte=volts*16)-persists-EEPROM  custom-fw-only
+t-cmds[req-version]    0xCC  0xDC  request-0xD0-version-and-config-packet   custom-fw-only
 
 F[f-setloc] t=def n=SET_LOCATION-encoding
 <<<
@@ -57,11 +59,12 @@ header:[0x00,0xFF] → type:byte[2] → payload:bytes[3..n-2] → chk:byte[-1]
 chk-verify:XOR-of-payload → mismatch:discard
 >>>
 
-TMPL[t-rx] fields=[type,size-bytes,contents]
-t-rx[0xBA]  8   ping-response
-t-rx[0xD8]  8   basic-status-consumed-not-processed
-t-rx[0xDA]  11  extended-status
-t-rx[0xDB]  9   limit-status
+TMPL[t-rx] fields=[type,size-bytes,contents,firmware]
+t-rx[0xBA]  8   ping-response                        both
+t-rx[0xD0]  10  version-and-config(custom-fw-only)   custom-fw-only
+t-rx[0xD8]  8   basic-status-consumed-not-processed  both
+t-rx[0xDA]  11  extended-status                      both
+t-rx[0xDB]  9   limit-status                         both
 
 F[f-da] t=def n=0xDA-extended-status-layout
 <<<
@@ -93,6 +96,26 @@ CMP
 motor:0pct=open/top 100pct=closed/bottom
 esphome:1.0=open 0.0=closed
 formula:esphome_pos = 1.0 - (motor_pct/100)
+>>>
+
+F[f-d0] t=def n=0xD0-version-config-layout ep=custom-fw-only
+<<<
+CMP
+data[0]:VERSION_MAJOR
+data[1]:VERSION_MINOR
+data[2]:MINIMUM_VOLTAGE_raw (uint8_t)
+data[3]:DEFAULT_SPEED
+data[4..5]:reserved
+voltage_volts = data[2] / 16.0
+>>>
+
+F[f-volt-enc] t=def n=minimum-voltage-encoding ep=custom-fw-only
+<<<
+CMP
+write: cmd1=0x40 cmd2=uint8_t(volts*16)
+read: send-req-version → data[2]-in-0xD0
+resolution:0.0625V range:0-15.9375V
+EEPROM-persistent across-power-cycles
 >>>
 
 S[s-behaviors] t=background n=firmware-side-effects

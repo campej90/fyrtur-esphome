@@ -4,10 +4,26 @@
 #include "esphome/core/preferences.h"
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #include "esphome/components/cover/cover.h"
+#include "esphome/components/number/number.h"
 #include "esphome/components/uart/uart.h"
 
 namespace esphome {
 namespace fyrtur {
+
+class FyrturCover;
+
+// Number entity for configuring the motor's minimum operating voltage.
+// Only functional with the mjuhanne custom motor firmware.
+class FyrturMinVoltageNumber : public number::Number {
+ public:
+  void set_parent(FyrturCover *parent) { parent_ = parent; }
+
+ protected:
+  void control(float value) override;
+
+ private:
+  FyrturCover *parent_{nullptr};
+};
 
 class FyrturCover : public cover::Cover, public Component, public uart::UARTDevice {
  public:
@@ -16,9 +32,11 @@ class FyrturCover : public cover::Cover, public Component, public uart::UARTDevi
   void dump_config() override;
   cover::CoverTraits get_traits() override;
   void set_calibration_needed_sensor(binary_sensor::BinarySensor *s) { calibration_needed_ = s; }
+  void set_min_voltage_number(FyrturMinVoltageNumber *n) { min_voltage_number_ = n; }
   void calibrate();
   void set_max_length();
   void reset_max_length();
+  void write_min_voltage(float v);
 
  protected:
   void control(const cover::CoverCall &call) override;
@@ -40,6 +58,7 @@ class FyrturCover : public cover::Cover, public Component, public uart::UARTDevi
   static uint8_t packet_size_(uint8_t type);
 
   binary_sensor::BinarySensor *calibration_needed_{nullptr};
+  FyrturMinVoltageNumber *min_voltage_number_{nullptr};
 
   State state_{State::IDLE};
   Pending pending_{Pending::NONE};

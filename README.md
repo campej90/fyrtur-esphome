@@ -227,6 +227,24 @@ cover:
       name: "Blind calibration needed"
 ```
 
+### Minimum voltage (custom firmware only)
+
+If you are running the [mjuhanne/fyrtur-motor-board](https://github.com/mjuhanne/fyrtur-motor-board) firmware, you can expose a Home Assistant `number` entity that reads the motor's stored minimum operating voltage on boot and writes a new value whenever you change it:
+
+```yaml
+cover:
+  - platform: fyrtur
+    id: the_blind
+    name: "Blind"
+    uart_id: motor_uart
+    min_voltage:
+      name: "Blind min voltage"
+```
+
+The entity appears under **Configuration** in Home Assistant with a range of 4.0–12.0 V and a step of 0.1 V. The lower bound is set at 4.0 V — firmware testing shows the module stops responding below approximately 3.7 V, so values beneath that serve no purpose. The value is stored in the motor's EEPROM and persists across power cycles. This option has no effect on the stock IKEA firmware.
+
+> **EEPROM wear warning:** Every change writes to the motor's EEPROM, which has a limited number of write cycles. Set this value once and leave it — do not automate or script repeated changes.
+
 ### Calibration buttons (recommended)
 
 Expose calibration actions as Home Assistant buttons:
@@ -262,6 +280,7 @@ See [`examples/`](examples/) for complete, ready-to-flash configurations.
 | Calibrate now | `button` | Run full calibration sequence |
 | Set as max length | `button` | Store current position as fully closed (100 %) |
 | Reset max length | `button` | Restore factory closed limit and recalibrate |
+| Min voltage | `number` | Motor's stored minimum operating voltage (custom firmware only) |
 
 ---
 

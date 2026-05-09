@@ -58,6 +58,16 @@ override-frame:[0x00,0xFF,0x9A,0x40,0x48,0x08] lowers-threshold
 send-once via-uart.write before-normal-operation
 >>>
 
+F[f-volt-config] t=desc n=custom-firmware-min-voltage-config ep=custom-fw-only
+<<<
+CMP
+E[fw-oss] supports-read-and-write of-stored-minimum-voltage via-UART
+write: CMD_SET_MIN_VOLTAGE(0x40/byte) byte=uint8_t(volts*16) persists-EEPROM
+read: CMD_REQ_VERSION(0xCC/0xDC) → 0xD0-response data[2]=voltage-raw
+ESPHome: optional-number-entity min_voltage reads-on-boot writes-on-change
+range:3.0-12.0V step:0.1V (UI) resolution:0.0625V (wire)
+>>>
+
 S[s-hw] t=background n=supported-controller-hardware
 
 TMPL[t-ctrl] fields=[board,mcu,tested]

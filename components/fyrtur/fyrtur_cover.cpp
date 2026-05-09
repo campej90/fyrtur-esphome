@@ -10,6 +10,7 @@ static const char *const TAG = "fyrtur";
 // ── Packet sizes (header 3 bytes + payload + checksum 1 byte) ─────────────────
 uint8_t FyrturCover::packet_size_(uint8_t type) {
   switch (type) {
+    case 0xd0: return 10;  // version/config response (custom firmware only)
     case 0xd8: return 8;   // basic status
     case 0xda: return 11;  // extended status
     case 0xdb: return 9;   // limit status
@@ -307,7 +308,26 @@ void FyrturCover::rx_process_bytes_() {
   }
 }
 
+void FyrturMinVoltageNumber::control(float value) {
+  parent_->write_min_voltage(value);
+  publish_state(value);
+}
+
+void FyrturCover::write_min_voltage(float v) {
+  // Voltage is encoded as uint8_t(volts * 16); resolution 0.0625 V.
+  send_frame_(0x40, uint8_t(v * 16.0f));
+  ESP_LOGD(TAG, "Writing min voltage: %.4f V", v);
+}
+
 void FyrturCover::on_packet_(uint8_t type, const uint8_t *data, uint8_t len) {
+  if (type == 0xd0 && len >= 3 && min_voltage_number_ != nullptr) {
+    // data[2] = stored minimum voltage, encoded as uint8_t(volts * 16).
+    float voltage = data[2] / 16.0f;
+    ESP_LOGD(TAG, "Motor min voltage: %.4f V (raw %u)", voltage, data[2]);
+    min_voltage_number_->publish_state(voltage);
+    return;
+  }
+
   if (type == 0xba) {
     ESP_LOGD(TAG, "Pong — motor awake");
     if (state_ == State::PING_WAIT) execute_pending_();
@@ -330,6 +350,9 @@ void FyrturCover::on_packet_(uint8_t type, const uint8_t *data, uint8_t len) {
     }
     // Follow up with a normal status query to get current position.
     send_frame_(0xcc, 0xde);
+    // On custom firmware, also request the version packet to read the stored min voltage.
+    if (min_voltage_number_ != nullptr)
+      send_frame_(0xcc, 0xdc);
     return;
   }
 
